@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Valentine?</title>
+  <style>
+    *{ box-sizing:border-box; }
+
+    :root{
+      --pink:#ff3b7a;
+      --card-radius: 26px;
+      --pad: 18px;
+    }
+
+    body{
+      margin:0;
+      min-height:100svh; /* better on mobile browsers */
+      display:grid;
+      place-items:center;
+      background: linear-gradient(135deg, #ffe6f0, #ffffff);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      overflow:hidden;             /* prevent scrollbars from button movement */
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .card{
+      width:min(560px, calc(100vw - 24px));
+      background: rgba(255,255,255,.92);
+      border: 1px solid rgba(255, 59, 122, .18);
+      border-radius: var(--card-radius);
+      padding: clamp(18px, 4.2vw, 30px);
+      box-shadow: 0 18px 70px rgba(0,0,0,.12);
+      text-align:center;
+      position:relative;
+      backdrop-filter: blur(8px);
+    }
+
+    h1{
+      margin: 0 0 14px;
+      font-size: clamp(20px, 4.8vw, 30px);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      font-weight: 750;
+    }
+
+    .arena{
+      position:relative;
+      height: clamp(160px, 26vh, 220px);
+      margin-top: 8px;
+      border-radius: 18px;
+      /* gives the buttons a stable “play area” so the No stays reachable */
+    }
+
+    .btn{
+      border:0;
+      border-radius: 999px;
+      padding: 16px 26px;
+      font-size: clamp(18px, 4.6vw, 22px); /* big for thumbs */
+      font-weight: 700;
+      cursor:pointer;
+      user-select:none;
+      touch-action: manipulation; /* reduces double-tap zoom weirdness */
+      min-width: 120px;
+      transition: transform .12s ease, filter .12s ease;
+    }
+    .btn:active{ transform: scale(0.98); }
+
+    #yes{
+      background: var(--pink);
+      color:white;
+      box-shadow: 0 12px 30px rgba(255, 59, 122, .35);
+    }
+
+    /* Yes stays on the left side of the arena */
+    .yesWrap{
+      position:absolute;
+      left: 36%;
+      top: 58%;
+      transform: translate(-50%, -50%);
+    }
+
+    /* No starts to the right side, then teleports within the arena */
+    #no{
+      background:#f3f3f3;
+      color:#222;
+      position:absolute;
+      left: 64%;
+      top: 58%;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 10px 26px rgba(0,0,0,.08);
+      transition: left .16s ease, top .16s ease, transform .12s ease;
+      will-change: left, top;
+    }
+
+    .msg{
+      margin-top: 14px;
+      min-height: 28px;
+      font-weight: 800;
+      color: var(--pink);
+      font-size: clamp(16px, 4.2vw, 20px);
+    }
+
+    .overlay{
+      position:fixed;
+      inset:0;
+      display:none;
+      place-items:center;
+      background: rgba(255, 230, 240, .78);
+      backdrop-filter: blur(8px);
+      z-index: 10;
+      padding: 18px;
+    }
+    .overlay .inner{
+      width:min(560px, calc(100vw - 24px));
+      background:white;
+      border-radius: var(--card-radius);
+      padding: 26px 20px;
+      text-align:center;
+      border: 1px solid rgba(255, 59, 122, .18);
+      box-shadow: 0 18px 70px rgba(0,0,0,.14);
+    }
+    .overlay h2{
+      margin:0 0 8px;
+      font-size: clamp(22px, 6vw, 34px);
+    }
+    .overlay p{
+      margin:0;
+      opacity:.8;
+      font-size: clamp(16px, 4.3vw, 18px);
+    }
+
+    canvas#confetti{
+      position:fixed;
+      inset:0;
+      pointer-events:none;
+      z-index: 11;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Hello my dearest darkling Ffion, would you please do me the kind honour of being my valentine?</h1>
+
+    <div class="arena" id="arena" aria-label="Valentine choice area">
+      <div class="yesWrap">
+        <button class="btn" id="yes">Yes</button>
+      </div>
+      <button class="btn" id="no">No</button>
+    </div>
+
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true">
+    <div class="inner">
+      <h2>YAY!! 💖</h2>
+      <p>I’ll see you on Valentine’s Day 😌</p>
+    </div>
+  </div>
+
+  <canvas id="confetti"></canvas>
+
+  <script>
+    const arena = document.getElementById('arena');
+    const noBtn = document.getElementById('no');
+    const yesBtn = document.getElementById('yes');
+    const msg = document.getElementById('msg');
+    const overlay = document.getElementById('overlay');
+
+    let dodges = 0;
+
+    function clamp(n, min, max){ return Math.max(min, Math.min(max, n)); }
+
+    function moveNoInsideArena() {
+      const a = arena.getBoundingClientRect();
+      const b = noBtn.getBoundingClientRect();
+      const pad = 10;
+
+      const maxX = a.width  - b.width  - pad;
+      const maxY = a.height - b.height - pad;
+
+      // Bias away from the left side where Yes sits.
+      // This matches the “viral” vibe where No flees into the right/upper areas more often.
+      const biased = () => Math.pow(Math.random(), 0.65); // skews toward 1.0
+      const x = clamp(pad + biased() * maxX, pad, maxX);
+      const y = clamp(pad + Math.random() * maxY, pad, maxY);
+
+      noBtn.style.left = `${x}px`;
+      noBtn.style.top  = `${y}px`;
+      noBtn.style.transform = `none`; // once it starts moving, stop translate
+    }
+
+    function pointerXY(evt){
+      if (evt.touches && evt.touches[0]) {
+        return { x: evt.touches[0].clientX, y: evt.touches[0].clientY };
+      }
+      if (typeof evt.clientX === "number") {
+        return { x: evt.clientX, y: evt.clientY };
+      }
+      return null;
+    }
+
+    function distanceToNo(evt){
+      const p = pointerXY(evt);
+      if (!p) return Infinity;
+
+      const r = noBtn.getBoundingClientRect();
+      const cx = r.left + r.width/2;
+      const cy = r.top  + r.height/2;
+      return Math.hypot(p.x - cx, p.y - cy);
+    }
+
+    function onApproach(evt){
+      const d = distanceToNo(evt);
+
+      // Larger default radius for touch screens; grows with dodges.
+      const panic = 120 + (dodges * 7);
+
+      if (d < panic){
+        dodges++;
+        moveNoInsideArena();
+
+        if (dodges === 3) msg.textContent = "Be serious 😭";
+        if (dodges === 6) msg.textContent = "There is only one option.";
+        if (dodges === 9) msg.textContent = "Stop trying. Press Yes.";
+      }
+    }
+
+    // Touch-first: listen on arena so you don’t need pinpoint movement
+    arena.addEventListener('touchmove', onApproach, { passive:true });
+    arena.addEventListener('touchstart', onApproach, { passive:true });
+
+    // Desktop fallback
+    arena.addEventListener('mousemove', onApproach);
+
+    // If they tap No, it immediately dodges (important for mobile)
+    noBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dodges++;
+      moveNoInsideArena();
+    });
+
+    // Also prevent “click” from doing anything useful
+    noBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      dodges++;
+      moveNoInsideArena();
+    });
+
+    yesBtn.addEventListener('click', () => {
+      msg.textContent = "";
+      overlay.style.display = "grid";
+      runConfetti(1800);
+
+      // lock inputs
+      arena.removeEventListener('touchmove', onApproach);
+      arena.removeEventListener('touchstart', onApproach);
+      arena.removeEventListener('mousemove', onApproach);
+
+      yesBtn.disabled = true;
+      noBtn.disabled = true;
+    });
+
+    // Initial placement: convert the % based start into px within the arena
+    function init() {
+      const a = arena.getBoundingClientRect();
+      noBtn.style.left = `${a.width * 0.68}px`;
+      noBtn.style.top  = `${a.height * 0.58}px`;
+      noBtn.style.transform = `translate(-50%, -50%)`;
+    }
+    window.addEventListener('load', init);
+    window.addEventListener('resize', init);
+
+    // Confetti (tiny, dependency-free)
+    const canvas = document.getElementById('confetti');
+    const ctx = canvas.getContext('2d');
+    function resizeCanvas(){
+      canvas.width = window.innerWidth * devicePixelRatio;
+      canvas.height = window.innerHeight * devicePixelRatio;
+      ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function runConfetti(ms){
+      const end = performance.now() + ms;
+      const pieces = Array.from({length: 160}, () => ({
+        x: Math.random() * window.innerWidth,
+        y: -20 - Math.random() * 240,
+        r: 3 + Math.random() * 4,
+        vx: -1.6 + Math.random() * 3.2,
+        vy: 2.4 + Math.random() * 3.8,
+        spin: -0.25 + Math.random() * 0.5,
+        a: Math.random() * Math.PI
+      }));
+
+      function tick(t){
+        ctx.clearRect(0,0,window.innerWidth, window.innerHeight);
+        for (const p of pieces){
+          p.x += p.vx;
+          p.y += p.vy;
+          p.a += p.spin;
+
+          if (p.x < -30) p.x = window.innerWidth + 30;
+          if (p.x > window.innerWidth + 30) p.x = -30;
+
+          const hue = (p.x / window.innerWidth) * 360;
+          ctx.fillStyle = `hsla(${hue}, 90%, 70%, 0.9)`;
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.a);
+          ctx.fillRect(-p.r, -p.r, p.r*2, p.r*2);
+          ctx.restore();
+        }
+        if (t < end) requestAnimationFrame(tick);
+        else ctx.clearRect(0,0,window.innerWidth, window.innerHeight);
+      }
+      requestAnimationFrame(tick);
+    }
+  </script>
+</body>
+</html>
+
